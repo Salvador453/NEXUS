@@ -1,3 +1,4 @@
+import "dotenv/config";
 import pg from "pg";
 
 const { Pool } = pg;
@@ -181,6 +182,24 @@ export async function initDb() {
 
     CREATE INDEX IF NOT EXISTS work_shifts_user_date_idx
       ON work_shifts(user_id, shift_date DESC);
+
+    -- Preserve and surface legacy shifts in the new multi-workplace calendar.
+    INSERT INTO workplaces(user_id,name,pay_type,rate,color)
+    SELECT DISTINCT s.user_id,'Старые смены','per_shift',0,'#7d91a5'
+    FROM shifts s
+    WHERE NOT EXISTS (
+      SELECT 1 FROM workplaces w
+      WHERE w.user_id=s.user_id AND w.name='Старые смены'
+    );
+
+    INSERT INTO work_shifts(user_id,workplace_id,shift_date,status,hours,amount,note)
+    SELECT s.user_id,w.id,s.shift_date,s.status,s.hours,s.amount,COALESCE(s.note,'')
+    FROM shifts s
+    JOIN workplaces w ON w.user_id=s.user_id AND w.name='Старые смены'
+    WHERE NOT EXISTS (
+      SELECT 1 FROM work_shifts ws
+      WHERE ws.user_id=s.user_id AND ws.workplace_id=w.id AND ws.shift_date=s.shift_date
+    );
 
     -- RECURRING PAYMENTS AND SUBSCRIPTIONS
 
