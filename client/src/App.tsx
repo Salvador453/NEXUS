@@ -13,7 +13,7 @@ type Any=Record<string,any>;
 export default function App(){
  const [token,setToken]=useState(localStorage.getItem('nexus_token')||''); const [authMode,setAuthMode]=useState<'login'|'register'>('login'); const [email,setEmail]=useState(''); const [password,setPassword]=useState(''); const [name,setName]=useState(''); const [error,setError]=useState(''); const [busy,setBusy]=useState(false);
  const [tab,setTab]=useState('home'); const [month,setMonth]=useState(new Date()); const [view,setView]=useState<'month'|'week'|'day'>('month'); const [selected,setSelected]=useState(dateISO());
- const [summary,setSummary]=useState<Any>({}); const [tx,setTx]=useState<Any[]>([]); const [wallets,setWallets]=useState<Any[]>([]); const [transfers,setTransfers]=useState<Any[]>([]); const [workplaces,setWorkplaces]=useState<Any[]>([]); const [shifts,setShifts]=useState<Any[]>([]); const [goals,setGoals]=useState<Any[]>([]); const [budgets,setBudgets]=useState<Any[]>([]); const [user,setUser]=useState<Any>(null);
+ const [summary,setSummary]=useState<Any>({}); const [tx,setTx]=useState<Any[]>([]); const [wallets,setWallets]=useState<Any[]>([]); const [transfers,setTransfers]=useState<Any[]>([]); const [workplaces,setWorkplaces]=useState<Any[]>([]); const [shifts,setShifts]=useState<Any[]>([]); const [goals,setGoals]=useState<Any[]>([]); const [budgets,setBudgets]=useState<Any[]>([]); const [user,setUser]=useState<Any | null>(null);
  const [modal,setModal]=useState(''); const [settings,setSettings]=useState(false); const [theme,setTheme]=useState(localStorage.getItem('nexus_theme')||'dark'); const [accent,setAccent]=useState(localStorage.getItem('nexus_accent')||'#E9944B');
  const [form,setForm]=useState<Any>({}); const [notice,setNotice]=useState('');
  const load=async()=>{if(!token)return;try{const [me,s,t,w,tr,wp,sh,g,b]=await Promise.all([api('/me',token),api('/summary',token),api('/transactions',token),api('/wallets',token),api('/transfers',token),api('/workplaces',token),api('/work-shifts',token),api('/goals',token),api('/budgets',token)]);setUser(me);setSummary(s);setTx(t);setWallets(w);setTransfers(tr);setWorkplaces(wp);setShifts(sh);setGoals(g);setBudgets(b)}catch(e:any){setError(e.message)}};
@@ -68,4 +68,26 @@ export default function App(){
 }
 function Metric({label,value,icon,positive}:any){return <div className="metric-card"><div className="metric-top"><span>{label}</span><i>{icon}</i></div><b className={positive?'positive':''}>{value}</b></div>}
 function Empty({children}:any){return <div className="empty-state">{children}</div>}
-function Field({label,value,onChange,type='text'}:any){return <label>{label}<input type={type} value={value??''} onChange={e=>onChange(e.target.value)} required={type==='number'}/></label>}
+function Field({
+  label,
+  value,
+  onChange,
+  type = 'text'
+}: {
+  label: string;
+  value?: string | number | null;
+  onChange: (value: string) => void;
+  type?: string;
+}) {
+  return (
+    <label>
+      {label}
+      <input
+        type={type}
+        value={value ?? ''}
+        onChange={e => onChange(e.target.value)}
+        required={type === 'number'}
+      />
+    </label>
+  );
+}
