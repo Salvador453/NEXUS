@@ -504,28 +504,96 @@ app.get("/api/backup",auth,asyncRoute(async(req,res)=>{
   res.json(backup);
 }));
 
-// AI: read-only financial assistant. Mutations remain explicit UI actions.
-app.post("/api/ai/chat",auth,asyncRoute(async(req,res)=>{
-  const message=text(req.body.message,2000);if(!message)return res.status(400).json({error:"Message required"});
+// AI: read-only financial assistant with access to EVERY section of the app.
+// Mutations remain explicit UI actions; the agent can also suggest navigation.
+app.get("/api/ai/context",auth,asyncRoute(async(req,res)=>{
   const id=userId(req);
-  const [summary,transactions,goals,debts]=await Promise.all([
-    pool.query(`SELECT COALESCE(SUM(amount) FILTER(WHERE type='income'),0) income,COALESCE(SUM(amount) FILTER(WHERE type='expense'),0) expense
-      FROM transactions WHERE user_id=$1 AND occurred_on>=date_trunc('month',CURRENT_DATE)::date`,[id]),
-    pool.query("SELECT type,category,amount,occurred_on FROM transactions WHERE user_id=$1 ORDER BY occurred_on DESC LIMIT 30",[id]),
-    pool.query("SELECT title,target,current FROM goals WHERE user_id=$1",[id]),
-    pool.query("SELECT person,direction,remaining FROM debts WHERE user_id=$1 AND is_settled=false",[id])
+  const q=(sql:string)=>pool.query(sql,[id]).then(r=>r.rows).catch(()=>[]);
+  const context={
+    today:new Date().toISOString().slice(0,10),currency:"UAH (₴)",
+    profile:(await q("SELECT display_name,email,created_at FROM users WHERE id=$1"))[0],
+    summary:(await q(`SELECT
+      (SELECT COALESCE(SUM(balance),0) FROM wallets WHERE user_id=$1) capital,
+      (SELECT COALESCE(SUM(amount),0) FROM transactions WHERE user_id=$1 AND type='income' AND occurred_on>=date_trunc('month',CURRENT_DATE)::date) month_income,
+      (SELECT COALESCE(SUM(amount),0) FROM transactions WHERE user_id=$1 AND type='expense' AND occurred_on>=date_trunc('month',CURRENT_DATE)::date) month_expense`))[0],
+    wallets:await q("SELECT id,name,kind,balance FROM wallets WHERE user_id=$1 ORDER BY id"),
+    transactions:await q("SELECT type,category,amount,occurred_on,note FROM transactions WHERE user_id=$1 ORDER BY occurred_on DESC,id DESC LIMIT 60"),
+    workplaces:await q("SELECT id,name,pay_type,rate,color FROM workplaces WHERE user_id=$1"),
+    shifts:await q("SELECT workplace_id,shift_date,hours,amount,status FROM work_shifts WHERE user_id=$1 AND shift_date>=CURRENT_DATE-interval '60 days' ORDER BY shift_date DESC LIMIT 60"),
+    transfers:await q("SELECT amount,note,created_at FROM wallet_transfers WHERE user_id=$1 ORDER BY id DESC LIMIT 20"),
+    goals:await q("SELECT id,title,target,current FROM goals WHERE user_id=$1 ORDER BY id"),
+    budgets:await q("SELECT category,monthly_limit FROM budgets WHERE user_id=$1"),
+    debts:await q("SELECT person,direction,total,remaining,is_settled FROM debts WHERE user_id=$1 ORDER BY is_settled LIMIT 30"),
+    recurring:await q("SELECT name,amount,cadence,next_due,is_active FROM recurring_payments WHERE user_id=$1 ORDER BY next_due LIMIT 30"),
+    reminders:await q("SELECT title,remind_at,done FROM reminders WHERE user_id=$1 ORDER BY done,remind_at LIMIT 30"),
+    analytics:(await Promise.resolve(pool.query(`SELECT
+      (SELECT json_agg(x) FROM (SELECT to_char(date_trunc('month',occurred_on),'YYYY-MM') m,COALESCE(SUM(amount) FILTER(WHERE type='income'),0) income,COALESCE(SUM(amount) FILTER(WHERE type='expense'),0) expense FROM transactions WHERE user_id=$1 AND occurred_on>=date_trunc('month',CURRENT_DATE)-interval '11 months' GROUP BY 1 ORDER BY 1) x) months,
+      (SELECT json_agg(x) FROM (SELECT category,SUM(amount) total FROM transactions WHERE user_id=$1 AND type='expense' AND occurred_on>=CURRENT_DATE-interval '90 days' GROUP BY category ORDER BY total DESC LIMIT 12) x) categories`,[id]))).rows[0],
+  };
+  res.json(context);
+}));
+
+app.post("/api/ai/chat",auth,asyncRoute(async(req,res)=>{
+  const message=text(req.body.message,4000);if(!message)return res.status(400).json({error:"Message required"});
+  const history:Array<{role:"user"|"assistant";content:string}> = Array.isArray(req.body.history)
+    ? (req.body.history as any[]).filter((h:any)=>h&&(h.role==="user"||h.role==="assistant")).slice(-12)
+      .map((h:any)=>({role:h.role as "user"|"assistant",content:String(h.content||"").slice(0,4000)})) : [];
+  const id=userId(req);
+  // Gather live data from every section of the application (read-only snapshot).
+  const q=(sql:string)=>pool.query(sql,[id]).then(r=>r.rows).catch(()=>[]);
+  const [profile,wallets,transactions,workplaces,shifts,transfers,goals,budgets,debts,recurring,reminders,snapshot] = await Promise.all([
+    q("SELECT display_name,email,created_at FROM users WHERE id=$1"),
+    q("SELECT id,name,kind,balance FROM wallets WHERE user_id=$1 ORDER BY id"),
+    q("SELECT type,category,amount,occurred_on,note FROM transactions WHERE user_id=$1 ORDER BY occurred_on DESC,id DESC LIMIT 60"),
+    q("SELECT id,name,pay_type,rate,color FROM workplaces WHERE user_id=$1"),
+    q("SELECT workplace_id,shift_date,hours,amount,status FROM work_shifts WHERE user_id=$1 AND shift_date>=CURRENT_DATE-interval '60 days' ORDER BY shift_date DESC LIMIT 60"),
+    q("SELECT amount,note,created_at FROM wallet_transfers WHERE user_id=$1 ORDER BY id DESC LIMIT 20"),
+    q("SELECT id,title,target,current FROM goals WHERE user_id=$1 ORDER BY id"),
+    q("SELECT category,monthly_limit FROM budgets WHERE user_id=$1"),
+    q("SELECT person,direction,total,remaining,is_settled FROM debts WHERE user_id=$1 ORDER BY is_settled LIMIT 30"),
+    q("SELECT name,amount,cadence,next_due,is_active FROM recurring_payments WHERE user_id=$1 ORDER BY next_due LIMIT 30"),
+    q("SELECT title,remind_at,done FROM reminders WHERE user_id=$1 ORDER BY done,remind_at NULLS LAST LIMIT 30"),
+    pool.query(`SELECT
+      (SELECT COALESCE(SUM(balance),0) FROM wallets WHERE user_id=$1) capital,
+      (SELECT COALESCE(SUM(amount),0) FROM transactions WHERE user_id=$1 AND type='income' AND occurred_on>=date_trunc('month',CURRENT_DATE)::date) month_income,
+      (SELECT COALESCE(SUM(amount),0) FROM transactions WHERE user_id=$1 AND type='expense' AND occurred_on>=date_trunc('month',CURRENT_DATE)::date) month_expense
+      `,[id]).then(r=>r.rows[0]).catch(()=>({})),
   ]);
-  const context=JSON.stringify({month:summary.rows[0],recentTransactions:transactions.rows,goals:goals.rows,debts:debts.rows});
-  if(!openai)return res.json({reply:"AI-сервис пока не подключён. Данные приложения сохраняются, а для AI-анализа нужно настроить OPENAI_API_KEY в Render."});
+  const months=await q(`SELECT to_char(date_trunc('month',occurred_on),'YYYY-MM') m,COALESCE(SUM(amount) FILTER(WHERE type='income'),0) income,COALESCE(SUM(amount) FILTER(WHERE type='expense'),0) expense FROM transactions WHERE user_id=$1 AND occurred_on>=date_trunc('month',CURRENT_DATE)-interval '11 months' GROUP BY 1 ORDER BY 1`).catch(()=>[]);
+  const categories=await q(`SELECT category,SUM(amount) total FROM transactions WHERE user_id=$1 AND type='expense' AND occurred_on>=CURRENT_DATE-interval '90 days' GROUP BY category ORDER BY total DESC LIMIT 12`).catch(()=>[]);
+  const context=JSON.stringify({
+    today:new Date().toISOString().slice(0,10),currency:"UAH (₴)",
+    sections:{
+      home:{caption:"Главная",data:{...snapshot}},
+      calendar:{caption:"Календарь смен",data:{workplaces,shifts}},
+      money:{caption:"Деньги: счета, операции, переводы, бюджеты",data:{wallets,transactions,transfers,budgets}},
+      stats:{caption:"Статистика",data:{months,categories}},
+      goals:{caption:"Цели",data:{goals}},
+      debts:{caption:"Долги",data:{debts}},
+      recurring:{caption:"Регулярные платежи",data:{recurring}},
+      reminders:{caption:"Напоминания",data:{reminders}},
+    },
+    profile:profile[0],
+  });
+  if(!openai){
+    return res.json({reply:"AI-сервис пока не подключён. Данные приложения сохраняются, а для AI-анализа нужно настроить OPENAI_API_KEY в Render.",actions:[]});
+  }
   const completion=await openai.chat.completions.create({
     model:process.env.OPENAI_MODEL || "gpt-4o-mini",
     messages:[
-      {role:"system",content:"Ты NEXUS AI — финансовый помощник. Отвечай по-русски, кратко и понятно. Используй только предоставленные данные, не выдумывай операции и доходы. Прогнозы обозначай как оценки, не гарантии. Не совершай операции и не утверждай, что изменил данные. Валюта пользователя — гривна."},
-      {role:"user",content:`Контекст финансов пользователя (JSON): ${context}\n\nВопрос: ${message}`}
+      {role:"system",content:`Ты NEXUS AI — умный финансовый помощник внутри приложения личных финансов. У тебя есть актуальный снимок ВСЕХ разделов приложения: Главная (капитал), Календарь (смены и места работы), Деньги (счета, операции, переводы, бюджеты), Статистика, Цели, Долги, Регулярные платежи, Напоминания.
+Отвечай по-русски, дружелюбно, конкретно и с числами (валюта — гривна ₴). Опирайся ТОЛЬКО на переданный контекст, ничего не выдумывай; если данных нет — честно скажи и предложи добавить их в нужном разделе. Прогнозы подавай как оценки, не гарантии. Ты не можешь изменять данные — подсказывай пользователю, в каком разделе это сделать.
+В конце ответа отдельной строкой добавляй метку полезного перехода в формате NAV:/раздел, где раздел один из: home, calendar, money, stats, goals. Пример: NAV:money
+Данные контекста (JSON): ${context}`},
+      ...history,{role:"user",content:message}
     ],
-    temperature:0.25
+    temperature:0.3,max_tokens:700
   });
-  res.json({reply:completion.choices[0]?.message?.content||"Не удалось сформировать ответ."});
+  let reply=completion.choices[0]?.message?.content||"Не удалось сформировать ответ.";
+  let navigate:string|undefined;
+  const navMatch=reply.match(/NAV:\s*(home|calendar|money|stats|goals)\s*$/i);
+  if(navMatch){navigate=navMatch[1].toLowerCase();reply=reply.replace(navMatch[0],"").trim();}
+  res.json({reply,navigate});
 }));
 
 // Static client build (Render serves the API and built web app from one service)
