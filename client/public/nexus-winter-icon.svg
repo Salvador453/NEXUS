@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#111713"/>
+  <defs>
+    <linearGradient id="coin" x1="155" y1="128" x2="362" y2="391" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#eff9d8"/><stop offset=".48" stop-color="#c5e78a"/><stop offset="1" stop-color="#86a960"/>
+    </linearGradient>
+  </defs>
+  <circle cx="256" cy="256" r="214" fill="#172019"/>
+  <circle cx="256" cy="256" r="213" fill="none" stroke="#2c3b30" stroke-width="2"/>
+  <ellipse cx="256" cy="361" rx="151" ry="42" fill="#758f54"/>
+  <path d="M105 337v24c0 23 68 42 151 42s151-19 151-42v-24" fill="#829e5e"/>
+  <ellipse cx="256" cy="337" rx="151" ry="42" fill="#b4d47e" stroke="#d7edaa" stroke-width="8"/>
+  <circle cx="256" cy="263" r="142" fill="url(#coin)" stroke="#e2f2c2" stroke-width="8"/>
+  <circle cx="256" cy="263" r="118" fill="none" stroke="#8aa566" stroke-opacity=".62" stroke-width="3"/>
+  <g fill="#34472d">
+    <rect x="181" y="284" width="40" height="57" rx="10"/>
+    <rect x="236" y="247" width="40" height="94" rx="10"/>
+    <rect x="291" y="208" width="40" height="133" rx="10"/>
+  </g>
+  <path d="m177 274 57-48 34 13 68-64" fill="none" stroke="#34472d" stroke-linecap="round" stroke-linejoin="round" stroke-width="13"/>
+  <path d="m316 175 22-5-2 23" fill="none" stroke="#34472d" stroke-linecap="round" stroke-linejoin="round" stroke-width="13"/>
+  <path d="M123 167c12-6 24-3 30 7 10-14 25-14 33-1 11-9 26-7 32 5 11-8 26-5 32 8l-4 16H117z" fill="#f4f8f4"/>
+  <path d="M328 278c8-12 19-12 25-1 7-12 18-12 24-2 8-9 18-7 21 2l-2 9h-70z" fill="#f4f8f4"/>
+  <g fill="#e8f4f7">
+    <circle cx="114" cy="255" r="5"/><circle cx="383" cy="226" r="4"/><circle cx="358" cy="353" r="5"/><circle cx="151" cy="339" r="3.5"/>
+    <path d="M363 125h5v12h-5zM359.5 128.5h12v5h-12zM360 125l3.5-3.5 8.5 8.5-3.5 3.5zM368 125l3.5 3.5-8.5 8.5-3.5-3.5z"/>
+    <path d="M132 212h4v10h-4zM129 215h10v4h-10zM129.5 212.5l2.8-2.8 7.2 7.2-2.8 2.8zM136.5 212.5l2.8 2.8-7.2 7.2-2.8-2.8z"/>
+  </g>
+  <g fill="#c5e78a" opacity=".7"><circle cx="390" cy="172" r="2.5"/><circle cx="115" cy="295" r="2.5"/><circle cx="332" cy="398" r="3"/></g>
+</svg>
